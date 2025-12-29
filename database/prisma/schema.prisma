@@ -1,0 +1,495 @@
+// ============================================
+// SkinSync Database Schema
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER
+// ============================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  clerkId   String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  role    UserRole @default(USER)
+  profile SkinProfile?
+
+  routines       Routine[]
+  reviews        ProductReview[]
+  journalEntries SkinJournalEntry[]
+  savedProducts  SavedProduct[]
+
+  // Для Pro пользователей
+  clients Client[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  PRO
+  ADMIN
+}
+
+// ============================================
+// SKIN PROFILE
+// ============================================
+
+model SkinProfile {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  skinType SkinType
+  concerns SkinConcern[]
+
+  allergies        String[]
+  avoidIngredients String[]
+
+  // Ценности
+  crueltyFree   Boolean @default(false)
+  vegan         Boolean @default(false)
+  fragranceFree Boolean @default(false)
+  organic       Boolean @default(false)
+  sustainable   Boolean @default(false)
+
+  // Бюджет
+  budgetMin      Int?
+  budgetMax      Int?
+  budgetCurrency String @default("RUB")
+
+  // Дополнительно
+  age    Int?
+  gender Gender?
+
+  updatedAt DateTime @updatedAt
+
+  @@map("skin_profiles")
+}
+
+enum SkinType {
+  DRY
+  OILY
+  COMBINATION
+  NORMAL
+  SENSITIVE
+}
+
+enum SkinConcern {
+  ACNE
+  AGING
+  WRINKLES
+  FINE_LINES
+  PIGMENTATION
+  DARK_SPOTS
+  DRYNESS
+  DEHYDRATION
+  OILINESS
+  REDNESS
+  SENSITIVITY
+  LARGE_PORES
+  DULLNESS
+  UNEVEN_TEXTURE
+  DARK_CIRCLES
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+// ============================================
+// PRODUCT
+// ============================================
+
+model Product {
+  id       String          @id @default(cuid())
+  name     String
+  brand    String
+  category ProductCategory
+
+  // Состав
+  inciList    String // Полный INCI как на упаковке
+  ingredients ProductIngredient[]
+
+  // Характеристики
+  skinTypes SkinType[]
+  concerns  SkinConcern[]
+
+  // Этика
+  crueltyFree    Boolean  @default(false)
+  vegan          Boolean  @default(false)
+  certifications String[]
+
+  // Цена
+  price      Float?
+  currency   String  @default("RUB")
+  volume     String?
+  pricePerMl Float?
+
+  // Рейтинги
+  rating      Float @default(0)
+  reviewCount Int   @default(0)
+
+  // Мета
+  barcode   String?  @unique
+  imageUrl  String?
+  verified  Boolean  @default(false)
+  source    String?  @default("manual")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reviews      ProductReview[]
+  routineSteps RoutineStep[]
+  savedBy      SavedProduct[]
+
+  @@index([brand])
+  @@index([category])
+  @@index([barcode])
+  @@map("products")
+}
+
+enum ProductCategory {
+  CLEANSER
+  TONER
+  SERUM
+  MOISTURIZER
+  SUNSCREEN
+  EYE_CREAM
+  MASK
+  EXFOLIATOR
+  OIL
+  MIST
+  LIP_CARE
+  BODY_CARE
+}
+
+// Связь продукт-ингредиент
+model ProductIngredient {
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+
+  position Int // Порядок в составе (важность)
+
+  @@id([productId, ingredientId])
+  @@map("product_ingredients")
+}
+
+// ============================================
+// INGREDIENT
+// ============================================
+
+model Ingredient {
+  id       String @id @default(cuid())
+  inciName String @unique
+
+  // Названия
+  commonNamesEn String[]
+  commonNamesRu String[]
+
+  // Категория и функции
+  category  IngredientCategory
+  functions IngredientFunction[]
+
+  // Совместимость с типами кожи
+  compatDry         Compatibility @default(NEUTRAL)
+  compatOily        Compatibility @default(NEUTRAL)
+  compatCombination Compatibility @default(NEUTRAL)
+  compatSensitive   Compatibility @default(NEUTRAL)
+  compatNormal      Compatibility @default(NEUTRAL)
+
+  // Целевые проблемы
+  targetConcerns SkinConcern[]
+
+  // Безопасность
+  safetyRating       Int? // 1-10, где 1 лучше
+  ewgRating          Int?
+  cirAssessment      String?
+  euStatus           RegulatoryStatus @default(ALLOWED)
+  maxConcentration   String?
+  requiresSunscreen  Boolean          @default(false)
+  pregnancySafe      PregnancySafety  @default(UNKNOWN)
+  contraindications  String[]
+
+  // Описание
+  descriptionShort    String?
+  descriptionDetailed String?
+  evidenceLevel       EvidenceLevel @default(LIMITED)
+
+  // Рекомендации по использованию
+  recommendedConcentrationMin     String?
+  recommendedConcentrationOptimal String?
+  recommendedConcentrationMax     String?
+  usageFrequency                  String?
+  usageTimeOfDay                  String?
+  usageTips                       String[]
+
+  // Совместимость с другими
+  worksWellWith String[] // INCI names
+  avoidWith     String[] // INCI names
+
+  // Мета
+  sources   String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products ProductIngredient[]
+
+  @@map("ingredients")
+}
+
+enum IngredientCategory {
+  ACTIVE
+  MOISTURIZER
+  ANTIOXIDANT
+  EXFOLIANT
+  PRESERVATIVE
+  SURFACTANT
+  EMULSIFIER
+  FRAGRANCE
+  COLORANT
+  THICKENER
+  SOLVENT
+  UV_FILTER
+  BOTANICAL
+  OTHER
+}
+
+enum IngredientFunction {
+  MOISTURIZING
+  HYDRATING
+  ANTI_AGING
+  BRIGHTENING
+  ANTI_ACNE
+  SOOTHING
+  EXFOLIATING
+  ANTIOXIDANT
+  CLEANSING
+  EMULSIFYING
+  PRESERVING
+  FRAGRANCE
+  UV_PROTECTION
+  TEXTURE_ENHANCING
+  PH_ADJUSTING
+}
+
+enum Compatibility {
+  EXCELLENT
+  GOOD
+  NEUTRAL
+  CAUTION
+  AVOID
+}
+
+enum RegulatoryStatus {
+  ALLOWED
+  RESTRICTED
+  PROHIBITED
+}
+
+enum PregnancySafety {
+  YES
+  NO
+  CONSULT_DOCTOR
+  UNKNOWN
+}
+
+enum EvidenceLevel {
+  STRONG
+  MODERATE
+  LIMITED
+  ANECDOTAL
+}
+
+// ============================================
+// ROUTINE
+// ============================================
+
+model Routine {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name  String @default("Моя рутина")
+  steps RoutineStep[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("routines")
+}
+
+model RoutineStep {
+  id        String  @id @default(cuid())
+  routineId String
+  routine   Routine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+
+  timeOfDay TimeOfDay
+  order     Int
+  category  StepCategory
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+
+  notes     String?
+  frequency Frequency @default(DAILY)
+
+  @@map("routine_steps")
+}
+
+enum TimeOfDay {
+  MORNING
+  EVENING
+  WEEKLY
+}
+
+enum StepCategory {
+  CLEANSE
+  TONE
+  TREAT
+  MOISTURIZE
+  PROTECT
+  SPECIAL
+}
+
+enum Frequency {
+  DAILY
+  EVERY_OTHER_DAY
+  TWICE_WEEKLY
+  WEEKLY
+  AS_NEEDED
+}
+
+// ============================================
+// JOURNAL
+// ============================================
+
+model SkinJournalEntry {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  date          DateTime @default(now())
+  skinCondition Int // 1-10
+  notes         String?
+
+  // Факторы
+  sleepQuality    Int? // 1-10
+  stressLevel     Int? // 1-10
+  waterIntake     Int? // стаканов
+  menstrualCycle  String?
+  weather         String?
+  factorNotes     String?
+
+  // Фото (ID для синхронизации)
+  photoId String?
+
+  // Продукты
+  productsUsed String[]
+
+  createdAt DateTime @default(now())
+
+  @@map("skin_journal_entries")
+}
+
+// ============================================
+// REVIEW
+// ============================================
+
+model ProductReview {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  rating          Int // 1-5
+  review          String?
+  skinTypeMatch   Boolean?
+  wouldRepurchase Boolean?
+  usageDuration   String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@map("product_reviews")
+}
+
+// ============================================
+// SAVED PRODUCTS
+// ============================================
+
+model SavedProduct {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  listType  SavedListType @default(WISHLIST)
+  notes     String?
+  createdAt DateTime      @default(now())
+
+  @@unique([userId, productId, listType])
+  @@map("saved_products")
+}
+
+enum SavedListType {
+  WISHLIST
+  TRIED
+  AVOID
+}
+
+// ============================================
+// PRO: CLIENTS
+// ============================================
+
+model Client {
+  id             String @id @default(cuid())
+  professionalId String
+  professional   User   @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  name  String
+  email String?
+  phone String?
+
+  // Профиль кожи клиента (JSON для гибкости)
+  skinProfile Json?
+  notes       String?
+
+  visits ClientVisit[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("clients")
+}
+
+model ClientVisit {
+  id       String @id @default(cuid())
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  date            DateTime @default(now())
+  notes           String?
+  recommendations String[]
+  procedures      String[]
+
+  @@map("client_visits")
+}
